@@ -1,5 +1,16 @@
 {
-  "state_pass": "Mat_Khau_Giai_Ma_State_Cua_Ban",
+  "hosts": [
+    {
+      "name": "host1",
+      "url": "https://coolify1.example.com",
+      "token": "paste-coolify-api-token-here"
+    },
+    {
+      "name": "host2",
+      "url": "https://coolify2.example.com",
+      "token_env": "COOLIFY_TOKEN_2"
+    }
+  ],
   "registries": [
     {
       "server": "ghcr.io",
@@ -30,5 +41,6 @@
     "enabled": true,
     "filter_templates": true,
     "services": []
-  }
+  },
+  "missing_policy": "baseline"
 }

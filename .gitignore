@@ -1,0 +1,6 @@
+.state/
+.state-changed
+apps_state.json
+apps_state.json.enc
+remote_registries.json
+config.json

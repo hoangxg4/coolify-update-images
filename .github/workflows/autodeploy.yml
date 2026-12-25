@@ -1,9 +1,8 @@
 name: Coolify Auto-Update Check
 on:
-  workflow_dispatch:      # Cho phép bấm nút chạy thủ công bất cứ lúc nào
+  workflow_dispatch:
 
-# Chạy tuần tự: nếu cron và chạy tay chồng nhau, run sau sẽ đợi
-# (tránh conflict khi push state và deploy trùng lặp)
+# Chạy tuần tự, tránh 2 lần chạy chồng nhau
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
@@ -12,48 +11,39 @@ jobs:
   check-updates:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # Quyền commit file apps_state.json.enc ngược lại repo
+      contents: read
 
     steps:
-      - name: Checkout Tool Repo
+      - name: Checkout
         uses: actions/checkout@v4
+
+      # State (digest lần trước) nằm trong Actions cache, không commit vào repo
+      - name: Restore state
+        uses: actions/cache/restore@v4
         with:
-          fetch-depth: 0 # Lấy toàn bộ lịch sử để tránh lỗi khi pull/rebase
+          path: .state
+          key: coolify-update-state-${{ github.run_id }}
+          restore-keys: |
+            coolify-update-state-
 
-      - name: Install regctl
-        run: |
-          # Cài đặt công cụ regctl để kiểm tra Image Digest từ Docker Registry
-          curl -L -s https://github.com/regclient/regclient/releases/latest/download/regctl-linux-amd64 > regctl
-          chmod +x regctl
-          sudo mv regctl /usr/local/bin/
+      # Runner đã có docker + buildx sẵn, không cần tải thêm tool
+      - name: Check tools
+        run: docker buildx version
 
-      - name: Run Update Script
+      - name: Run update check
         env:
-          # Các thông tin nhạy cảm lấy từ GitHub Secrets
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
           COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
+          # Cùng COOLIFY_URL nhưng team khác: thêm secret COOLIFY_TOKEN_2 (tùy chọn, tối đa _9)
+          COOLIFY_TOKEN_2: ${{ secrets.COOLIFY_TOKEN_2 }}
           MY_CONFIG_PAT: ${{ secrets.MY_CONFIG_PAT }}
           CONFIG_URL: ${{ secrets.CONFIG_URL }}
-        run: |
-          # Chạy script xử lý chính
-          bash check_and_deploy.sh
+          DEBUG: ${{ vars.CUI_DEBUG }}
+        run: bash check_and_deploy.sh
 
-      - name: Commit & Push Changes
-        run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          
-          # Chỉ làm việc với file đã mã hóa (.enc)
-          # Xóa file thô apps_state.json nếu lỡ xuất hiện để đảm bảo an toàn
-          [ -f "apps_state.json" ] && rm -f apps_state.json
-          
-          # Kiểm tra xem file mã hóa có thay đổi nội dung không
-          if [[ -n $(git status --porcelain apps_state.json.enc) ]]; then
-            echo "🚀 State changed, committing updates..."
-            git add apps_state.json.enc
-            git commit -m "chore: update encrypted state [skip ci]"
-            git pull --rebase origin main
-            git push -q
-          else
-            echo "✅ No changes in image digests. Nothing to commit."
-          fi
+      - name: Save state
+        if: hashFiles('.state-changed') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .state
+          key: coolify-update-state-${{ github.run_id }}
